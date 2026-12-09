@@ -65,6 +65,22 @@ export interface StructuredJSONOptions {
 }
 
 /**
+ * Encodes a string into UTF-8 bytes before any byte/Buffer/bytestring conversion.
+ */
+export function encodeUtf8(text: string): Uint8Array {
+    return new TextEncoder().encode(text);
+}
+
+/**
+ * Normalizes text through a strict UTF-8 encode/decode pass so lone surrogates
+ * or non-UTF-8 sequences are sanitized before parsing or downstream byte conversion.
+ */
+export function ensureUtf8Text(text: string): string {
+    const utf8Bytes = encodeUtf8(text);
+    return new TextDecoder("utf-8", { fatal: true }).decode(utf8Bytes);
+}
+
+/**
  * Generates a schema-validated JSON response from Gemini and parses it safely.
  */
 export async function generateStructuredJSON<T>({
@@ -99,7 +115,10 @@ export async function generateStructuredJSON<T>({
             .replace(/^```(?:json)?\s*/i, "")
             .replace(/\s*```$/, "");
 
-        return JSON.parse(cleaned) as T;
+        // Encode as UTF-8 bytes before decoding/parsing to guarantee valid UTF-8
+        const utf8Text = ensureUtf8Text(cleaned);
+
+        return JSON.parse(utf8Text) as T;
     } catch (error: unknown) {
         if (error instanceof GeminiError) {
             throw error;
