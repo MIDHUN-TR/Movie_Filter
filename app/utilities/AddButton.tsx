@@ -7,7 +7,9 @@ export default function AddContentModal() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [autofilling, setAutofilling] = useState(false);
   const [error, setError] = useState("");
+  const [autofillNotice, setAutofillNotice] = useState("");
 
   // Form State
   const [type, setType] = useState("movie");
@@ -47,9 +49,82 @@ export default function AddContentModal() {
     setWatchingState("pending");
     setReleaseDate("");
     setRuntime("");
-    setRuntime("");
     setSeasonEpisodes([]);
     setError("");
+    setAutofillNotice("");
+    setAutofilling(false);
+  };
+
+  const handleAutoFill = async () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle || autofilling || loading) return;
+
+    try {
+      setAutofilling(true);
+      setError("");
+      setAutofillNotice("");
+
+      const res = await fetch("/api/ai/autofill", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          type,
+        }),
+      });
+
+      const result = await res.json();
+
+      if (!res.ok || !result.success || !result.data) {
+        throw new Error(result.error || "Failed to auto-fill metadata");
+      }
+
+      const data = result.data as {
+        title?: string;
+        type?: string;
+        genres?: string[];
+        cast?: string[];
+        originalLanguage?: string;
+        countryOfOrigin?: string;
+        releaseDate?: string;
+        runtime?: number;
+        seasons?: { name?: string; numberOfEpisodes?: number }[];
+      };
+
+      if (data.title) setTitle(data.title);
+      if (data.type && ["movie", "series", "anime", "tv"].includes(data.type)) {
+        setType(data.type);
+      }
+      setGenres(Array.isArray(data.genres) ? data.genres.join(", ") : "");
+      setCast(Array.isArray(data.cast) ? data.cast.join(", ") : "");
+      setOriginalLanguage(data.originalLanguage || "");
+      setCountryOfOrigin(data.countryOfOrigin || "");
+
+      if ((data.type || type) === "movie") {
+        setReleaseDate(data.releaseDate || "");
+        setRuntime(typeof data.runtime === "number" ? String(data.runtime) : "");
+        setSeasonEpisodes([]);
+      } else {
+        setReleaseDate("");
+        setRuntime("");
+        setSeasonEpisodes(
+          Array.isArray(data.seasons)
+            ? data.seasons.map((s) => ({
+                episodes: s.numberOfEpisodes && s.numberOfEpisodes > 0 ? s.numberOfEpisodes : 1,
+                name: s.name || "",
+              }))
+            : []
+        );
+      }
+
+      setAutofillNotice("Auto-filled with Gemini. Review fields and add a poster before saving.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to auto-fill metadata");
+    } finally {
+      setAutofilling(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -168,6 +243,11 @@ export default function AddContentModal() {
                   {error}
                 </div>
               )}
+              {autofillNotice && !error && (
+                <div className="mt-2 p-2 bg-[#3A0CA3]/15 border border-[#3A0CA3]/30 text-purple-200 text-xs rounded-lg">
+                  {autofillNotice}
+                </div>
+              )}
             </div>
 
             {/* Form */}
@@ -196,13 +276,34 @@ export default function AddContentModal() {
 
               {/* Common Fields */}
               <div className="space-y-3">
-                <input
-                  type="text"
-                  placeholder="Title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white placeholder-slate-500 outline-none transition-all duration-200 focus:border-[#3A0CA3]/50 focus:bg-white/10 focus:ring-2 focus:ring-[#3A0CA3]/20"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white placeholder-slate-500 outline-none transition-all duration-200 focus:border-[#3A0CA3]/50 focus:bg-white/10 focus:ring-2 focus:ring-[#3A0CA3]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAutoFill}
+                    disabled={!title.trim() || autofilling || loading}
+                    title="Auto-fill metadata with Gemini AI"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#3A0CA3]/40 bg-[#3A0CA3]/20 px-4 py-3 text-sm font-medium text-purple-200 whitespace-nowrap transition-all duration-200 hover:bg-[#3A0CA3]/35 hover:text-white active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {autofilling ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                        </svg>
+                        <span>Filling...</span>
+                      </>
+                    ) : (
+                      <span>✨ Auto-Fill</span>
+                    )}
+                  </button>
+                </div>
                 <ImageUpload
                   value={posterImage}
                   onChange={(url) => setPosterImage(url)}
