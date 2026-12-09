@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
 import { ContentType, type ISeason } from "@/types/content";
-import { GeminiError, generateStructuredJSON } from "@/lib/gemini";
+import { GeminiError, encodeUtf8, generateStructuredJSON } from "@/lib/gemini";
 
 interface AutofillRequestBody {
     title?: unknown;
@@ -227,34 +227,44 @@ function normalizeAutofillResult(
     return base;
 }
 
+function utf8JsonResponse(payload: unknown, status = 200): NextResponse {
+    const utf8Bytes = encodeUtf8(JSON.stringify(payload));
+    return new NextResponse(Buffer.from(utf8Bytes), {
+        status,
+        headers: {
+            "Content-Type": "application/json; charset=utf-8",
+        },
+    });
+}
+
 export async function POST(request: Request) {
     try {
         const body: AutofillRequestBody = await request.json();
 
         const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
         if (!rawTitle) {
-            return NextResponse.json(
+            return utf8JsonResponse(
                 { success: false, error: "Title is required for AI auto-fill." },
-                { status: 400 }
+                400
             );
         }
 
         if (rawTitle.length > 200) {
-            return NextResponse.json(
+            return utf8JsonResponse(
                 { success: false, error: "Title must be 200 characters or fewer." },
-                { status: 400 }
+                400
             );
         }
 
         let requestedType: ContentType | undefined;
         if (body.type !== undefined && body.type !== null && body.type !== "") {
             if (typeof body.type !== "string" || !VALID_CONTENT_TYPES.has(body.type)) {
-                return NextResponse.json(
+                return utf8JsonResponse(
                     {
                         success: false,
                         error: `Invalid content type. Expected one of: ${Array.from(VALID_CONTENT_TYPES).join(", ")}.`,
                     },
-                    { status: 400 }
+                    400
                 );
             }
             requestedType = body.type as ContentType;
@@ -281,28 +291,28 @@ export async function POST(request: Request) {
 
         const data = normalizeAutofillResult(rawMetadata, rawTitle, requestedType);
 
-        return NextResponse.json({ success: true, data });
+        return utf8JsonResponse({ success: true, data }, 200);
     } catch (error: unknown) {
         if (error instanceof SyntaxError) {
-            return NextResponse.json(
+            return utf8JsonResponse(
                 { success: false, error: "Invalid JSON request body." },
-                { status: 400 }
+                400
             );
         }
 
         if (error instanceof GeminiError) {
-            return NextResponse.json(
+            return utf8JsonResponse(
                 { success: false, error: error.message },
-                { status: error.statusCode }
+                error.statusCode
             );
         }
 
-        return NextResponse.json(
+        return utf8JsonResponse(
             {
                 success: false,
                 error: error instanceof Error ? error.message : "Failed to auto-fill metadata.",
             },
-            { status: 500 }
+            500
         );
     }
 }
