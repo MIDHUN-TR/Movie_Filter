@@ -53,7 +53,7 @@ export function getGeminiClient(): GoogleGenAI {
  * Returns the configured Gemini model name or a sensible default.
  */
 export function getDefaultGeminiModel(): string {
-    return process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
+    return process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 }
 
 export interface StructuredJSONOptions {
